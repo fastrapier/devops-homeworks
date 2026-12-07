@@ -1,0 +1,26 @@
+# Сценарий B: локально на Mac с Apple Silicon, libvirt внутри lima-VM hw5-libvirt.
+# Перед apply в отдельном терминале держите туннель до сокета libvirt:
+#   ssh -F ~/.lima/hw5-libvirt/ssh.config -o ControlMaster=no -o ControlPath=none \
+#     -N -L 16509:/var/run/libvirt/libvirt-sock lima-hw5-libvirt
+# cp lima.tfvars.example terraform.tfvars
+
+libvirt_uri = "qemu+tcp://localhost:16509/system"
+
+vm_name = "hw5-vm"
+
+# Хост libvirt — arm64, значит и гость arm64: UEFI, машина virt, вложенный KVM.
+base_image_url = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img"
+# UEFI без Secure Boot из qemu-efi-aarch64 (путь как в /usr/share/qemu/firmware/60-edk2-aarch64.json).
+arch        = "aarch64"
+firmware    = "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd"
+cpu_mode    = "host-passthrough"
+domain_type = "kvm" # если в lima-VM нет /dev/kvm: "qemu" и cpu_mode = "max" (эмуляция, медленно)
+
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+vcpu          = 2
+memory_mib    = 2048
+disk_size_gib = 10
+
+# Jump через lima-VM; её ssh-конфиг генерирует сам lima.
+ansible_ssh_common_args = "-o ProxyCommand=\"ssh -F ~/.lima/hw5-libvirt/ssh.config -W %h:%p lima-hw5-libvirt\""

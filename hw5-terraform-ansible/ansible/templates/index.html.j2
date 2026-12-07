@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ site_title }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; color: #1f2933; }
+    h1 { font-size: 1.6rem; }
+    table { border-collapse: collapse; width: 100%; }
+    td { padding: .4rem .6rem; border-bottom: 1px solid #d9e2ec; }
+    td:first-child { color: #52606d; width: 40%; }
+    code { background: #f0f4f8; padding: .1rem .3rem; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>{{ site_title }}</h1>
+  <p>VM создана <code>terraform</code> (провайдер libvirt), nginx и эта страница развёрнуты <code>ansible</code>.</p>
+  <table>
+    <tr><td>Hostname</td><td>{{ ansible_facts['hostname'] }}</td></tr>
+    <tr><td>IP</td><td>{{ site_ip }}</td></tr>
+    <tr><td>ОС</td><td>{{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}</td></tr>
+    <tr><td>Архитектура</td><td>{{ ansible_facts['architecture'] }}</td></tr>
+    <tr><td>Ядро</td><td>{{ ansible_facts['kernel'] }}</td></tr>
+    <tr><td>Виртуализация</td><td>{{ ansible_facts['virtualization_type'] }} ({{ ansible_facts['virtualization_role'] }})</td></tr>
+    <tr><td>CPU / RAM</td><td>{{ ansible_facts['processor_vcpus'] }} vCPU / {{ ansible_facts['memtotal_mb'] }} МБ</td></tr>
+  </table>
+</body>
+</html>

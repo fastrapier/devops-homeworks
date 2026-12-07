@@ -1,0 +1,64 @@
+# Lima-VM, внутри которой работает libvirt/KVM (сценарий B: всё локально на Mac с Apple Silicon).
+# Создание и запуск:  limactl start --name=hw5-libvirt ./lima/libvirt-host.yaml
+# Повторный запуск:   limactl start hw5-libvirt
+minimumLimaVersion: 2.0.0
+
+base:
+  - template:_images/ubuntu-24.04
+
+# Виртуализация Apple (Virtualization.framework). Только она умеет вложенную виртуализацию,
+# и только на M3 и новее: тогда внутри lima-VM появляется /dev/kvm.
+vmType: vz
+nestedVirtualization: true
+
+cpus: 4
+memory: 6GiB
+disk: 30GiB
+
+# Домашний каталог Mac внутрь не монтируем: для ДЗ он не нужен.
+mounts: []
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      if ! command -v virsh >/dev/null; then
+        apt-get update -o Acquire::Retries=5
+        # qemu-system-arm даёт qemu-system-aarch64, qemu-efi-aarch64 — UEFI-прошивку (AAVMF)
+        apt-get install -y -o Acquire::Retries=5 qemu-system-arm qemu-efi-aarch64 qemu-utils \
+          libvirt-daemon-system libvirt-clients dnsmasq-base
+      fi
+      # AppArmor-профиль, который libvirt генерирует для VM, не видит backing-образ диска
+      # (диск VM — copy-on-write поверх базового образа в pool), и qemu получает
+      # "Permission denied". Разрешаем qemu каталог пула, AppArmor при этом остаётся включённым.
+      aa_rule='/var/lib/libvirt/images/** rwk,'
+      aa_file=/etc/apparmor.d/local/abstractions/libvirt-qemu
+      if ! grep -qxF "$aa_rule" "$aa_file" 2>/dev/null; then
+        mkdir -p "$(dirname "$aa_file")"
+        echo "$aa_rule" > "$aa_file"
+        systemctl reload apparmor
+      fi
+      # Пул "default" для дисков и сеть "default" (NAT 192.168.122.0/24), как на сервере преподавателя.
+      if ! virsh pool-info default >/dev/null 2>&1; then
+        virsh pool-define-as default dir --target /var/lib/libvirt/images
+        virsh pool-build default
+      fi
+      virsh pool-autostart default
+      # grep без -q: с pipefail ранний выход grep -q роняет virsh по SIGPIPE.
+      virsh pool-info default | grep -E '^State: +running' >/dev/null || virsh pool-start default
+      virsh net-autostart default
+      virsh net-info default | grep -E '^Active: +yes' >/dev/null || virsh net-start default
+      # Доступ к /var/run/libvirt/libvirt-sock без sudo (нужен ssh-туннелю с Mac).
+      # Группа действует только в новых ssh-сессиях, поэтому туннель открывается
+      # с ControlMaster=no, а не через уже открытое мастер-соединение lima.
+      usermod -aG libvirt,kvm "{{.User}}"
+
+probes:
+  - description: libvirt готов
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      timeout 600 bash -c 'until sudo virsh net-info default 2>/dev/null | grep -E "^Active: +yes" >/dev/null; do sleep 3; done'
+    hint: смотрите /var/log/cloud-init-output.log внутри VM

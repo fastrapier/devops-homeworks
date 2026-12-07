@@ -1,0 +1,21 @@
+# Сценарий A: сервер преподавателя (libvirt на student@10.10.0.17 за jump@168.113.195.7).
+# Перед apply в отдельном терминале держите туннель до сокета libvirt:
+#   ssh -N -L 16509:/var/run/libvirt/libvirt-sock -J jump@168.113.195.7 student@10.10.0.17
+# cp terraform.tfvars.example terraform.tfvars
+
+libvirt_uri = "qemu+tcp://localhost:16509/system"
+
+# Уникальное имя: libvirt на сервере общий для всей группы.
+vm_name = "hw5-ivanov"
+
+# x86_64-образ, который уже лежит в pool default.
+base_volume_name = "ubuntu-noble.qcow2"
+
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+vcpu          = 1
+memory_mib    = 1024
+disk_size_gib = 10
+
+# VM в NAT-сети libvirt (192.168.122.0/24), ansible идёт к ней через оба jump-хоста.
+ansible_ssh_common_args = "-J jump@168.113.195.7,student@10.10.0.17"

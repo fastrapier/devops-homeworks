@@ -1,0 +1,110 @@
+---
+- name: Deploy static site with nginx
+  hosts: webservers
+  become: true
+  # Факты собираем вручную, когда VM уже доступна по ssh.
+  gather_facts: false
+
+  vars:
+    site_name: hw5
+    site_port: 80
+    site_root: "/var/www/{{ site_name }}"
+    site_title: "ДЗ 5: Terraform + Ansible"
+    site_ip: "{{ ansible_facts['default_ipv4']['address'] | default(ansible_host) }}"
+
+  pre_tasks:
+    # IP из DHCP у VM появляется раньше, чем запускается sshd.
+    - name: Wait for ssh
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    # Свежая VM: cloud-init может ещё держать apt-lock, ждём, пока он закончит.
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+  tasks:
+    - name: Install nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Ensure nginx is running and enabled
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    - name: Create site directory
+      ansible.builtin.file:
+        path: "{{ site_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Deploy index page
+      ansible.builtin.template:
+        src: index.html.j2
+        dest: "{{ site_root }}/index.html"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Deploy nginx site config
+      ansible.builtin.template:
+        src: site.conf.j2
+        dest: "/etc/nginx/sites-available/{{ site_name }}.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload nginx
+
+    - name: Enable site
+      ansible.builtin.file:
+        src: "/etc/nginx/sites-available/{{ site_name }}.conf"
+        dest: "/etc/nginx/sites-enabled/{{ site_name }}.conf"
+        state: link
+      notify: Reload nginx
+
+    # Стандартный сайт nginx тоже слушает 80 порт как default_server.
+    - name: Disable default site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload nginx
+
+    # Handlers по умолчанию выполняются в конце play, а проверить нужно уже новый конфиг.
+    - name: Apply pending handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check that site responds
+      ansible.builtin.uri:
+        url: "http://localhost:{{ site_port }}/"
+        return_content: true
+      register: page
+      retries: 5
+      delay: 2
+      until: page.status == 200 and site_title in page.content
+
+    - name: Show site URL
+      ansible.builtin.debug:
+        msg: "Сайт доступен: http://{{ site_ip }}:{{ site_port }}/"
+
+  handlers:
+    # Сначала проверяем конфиг: если он битый, nginx -t упадёт и работающий nginx не тронем.
+    - name: Validate nginx config
+      ansible.builtin.command: nginx -t
+      changed_when: false
+      listen: Reload nginx
+
+    - name: Reload nginx service
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+      listen: Reload nginx
