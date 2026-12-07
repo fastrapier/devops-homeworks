@@ -61,7 +61,9 @@ jobs:
           tar -xzf "$archive" gitleaks
           sudo install gitleaks /usr/local/bin/gitleaks
       - name: Scan git history
-        run: gitleaks git --redact --verbose --no-banner .
+        # --log-opts=HEAD: вся история текущей ветки. Без него gitleaks делает git log --all
+        # и находит секреты из других веток (например, из демо-ветки demo/leaked-secret).
+        run: gitleaks git --log-opts=HEAD --redact --verbose --no-banner .
 
   trivy:
     name: trivy (репозиторий + образ)

@@ -25,8 +25,8 @@ Workflow: [`.github/workflows/security.yml`](../.github/workflows/security.yml) 
 Из корня репозитория (`brew install gitleaks trivy`):
 
 ```bash
-# секреты во всей истории git
-gitleaks git --redact --verbose .
+# секреты во всей истории текущей ветки
+gitleaks git --log-opts=HEAD --redact --verbose .
 
 # репозиторий: уязвимости зависимостей, секреты, мисконфигурации
 trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
