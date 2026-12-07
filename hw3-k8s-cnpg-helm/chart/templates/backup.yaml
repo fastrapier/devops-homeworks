@@ -1,0 +1,41 @@
+{{- $pg := .Values.postgres }}
+{{- if $pg.backup.enabled }}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $pg.clusterName }}-store
+  labels:
+    {{- include "cats.labels" . | nindent 4 }}
+spec:
+  retentionPolicy: {{ $pg.backup.retentionPolicy | quote }}
+  configuration:
+    destinationPath: {{ $pg.backup.destinationPath }}
+    endpointURL: {{ $pg.backup.endpointURL }}
+    s3Credentials:
+      accessKeyId:
+        name: {{ $pg.backup.credentialsSecret }}
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: {{ $pg.backup.credentialsSecret }}
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ $pg.clusterName }}-daily
+  labels:
+    {{- include "cats.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $pg.backup.schedule | quote }}
+  immediate: true # первый бэкап сразу после создания, дальше по расписанию
+  backupOwnerReference: self
+  cluster:
+    name: {{ $pg.clusterName }}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}

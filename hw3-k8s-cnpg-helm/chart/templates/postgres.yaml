@@ -1,0 +1,36 @@
+{{- $pg := .Values.postgres }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $pg.clusterName }}
+  labels:
+    {{- include "cats.labels" . | nindent 4 }}
+spec:
+  instances: {{ $pg.instances }}
+  imageName: {{ $pg.imageName }}
+  storage:
+    size: {{ $pg.storageSize }}
+  resources:
+    {{- toYaml $pg.resources | nindent 4 }}
+  # Не ждать 180 с, пока пул соединений cats-api отключится сам: failover быстрее (см. README).
+  smartShutdownTimeout: 10
+  # Primary и реплики строго на разных узлах.
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+  {{- if $pg.backup.enabled }}
+  # Бэкапы с primary: последний WAL-сегмент бэкапа сразу уходит в архив (см. README).
+  backup:
+    target: primary
+  # Архив WAL и base backup идут через плагин barman-cloud в ObjectStore (backup.yaml).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ $pg.clusterName }}-store
+  {{- end }}

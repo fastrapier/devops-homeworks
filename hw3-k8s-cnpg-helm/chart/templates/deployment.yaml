@@ -1,0 +1,88 @@
+{{- $pg := .Values.postgres }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cats.fullname" . }}
+  labels:
+    {{- include "cats.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "cats.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cats.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false # API Kubernetes приложению не нужен
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # nonroot из distroless-образа
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      # Не больше одного лишнего пода на узел: при 3 репликах и 3 узлах — по поду на узел.
+      # Honor: узел с taint (например, недоступный) не учитывается, поды переедут на живые.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              {{- include "cats.selectorLabels" . | nindent 14 }}
+          matchLabelKeys: [pod-template-hash]
+      # Ждём primary: сам сервис ретраит базу только 30 секунд (подробнее в README).
+      initContainers:
+        - name: wait-for-db
+          image: {{ $pg.imageName }}
+          command: [sh, -c, 'until pg_isready -q -d "$DATABASE_URL"; do echo waiting for db; sleep 2; done']
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $pg.clusterName }}-app
+                  key: uri
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsUser: 26 # postgres в образе cnpg: libpq нужен пользователь из /etc/passwd
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ include "cats.imageTag" . }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $pg.clusterName }}-app
+                  key: uri
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

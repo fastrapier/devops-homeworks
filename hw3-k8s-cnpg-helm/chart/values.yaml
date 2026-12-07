@@ -1,0 +1,48 @@
+# Приложение cats-api: несколько реплик, по одной на узел.
+replicaCount: 3
+
+image:
+  repository: ghcr.io/fastrapier/devops-homeworks/cats-api
+  tag: "" # пусто — appVersion из Chart.yaml (неизменяемый тег sha-<коммит>, не latest)
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+# PostgreSQL на CloudNativePG. CRD (Cluster, ScheduledBackup, ObjectStore) ставит
+# scripts/03-platform.sh до helm install.
+postgres:
+  # Имя cnpg Cluster. Приложение берёт строку подключения из секрета <clusterName>-app
+  # (ключ uri, хост <clusterName>-rw — сервис, который всегда смотрит на primary).
+  clusterName: cats-db
+  instances: 3 # 1 primary + 2 реплики, строго на разных узлах
+  # minimal: без встроенного barman (system-образы устарели), бэкапы делает сайдкар плагина.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  storageSize: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+  # Бэкапы через плагин barman-cloud: непрерывный архив WAL + base backup по расписанию.
+  backup:
+    enabled: true
+    schedule: "0 0 3 * * *" # cron cnpg с секундами: каждый день в 03:00:00
+    retentionPolicy: 7d
+    destinationPath: s3://backups/
+    endpointURL: http://minio.minio.svc:9000
+    # Секрет с ключами ACCESS_KEY_ID и ACCESS_SECRET_KEY в namespace релиза
+    # (его создаёт scripts/03-platform.sh).
+    credentialsSecret: minio-creds

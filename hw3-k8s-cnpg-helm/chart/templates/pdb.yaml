@@ -1,0 +1,14 @@
+{{- if gt (int .Values.replicaCount) 1 }}
+# При drain узла или обновлении кластера одновременно выключается не больше одного пода.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "cats.fullname" . }}
+  labels:
+    {{- include "cats.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "cats.selectorLabels" . | nindent 6 }}
+{{- end }}

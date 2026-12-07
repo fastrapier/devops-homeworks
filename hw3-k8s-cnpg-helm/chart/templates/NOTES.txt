@@ -1,0 +1,5 @@
+cats-api: {{ .Values.replicaCount }} реплик, PostgreSQL-кластер {{ .Values.postgres.clusterName }}.
+
+  kubectl -n {{ .Release.Namespace }} get pods -o wide -L cnpg.io/instanceRole
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cats.fullname" . }} 8080:{{ .Values.service.port }}
+  curl -X POST localhost:8080/cats -d '{"name":"Murzik","age":3}'

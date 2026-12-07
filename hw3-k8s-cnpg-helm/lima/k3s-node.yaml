@@ -1,0 +1,40 @@
+# Lima-VM для узла k3s (одинаковая для server и обоих workers).
+# Создаёт scripts/01-vms.sh: limactl start --name=<имя> ./lima/k3s-node.yaml
+minimumLimaVersion: 2.0.0
+
+base:
+  - template:_images/ubuntu-24.04
+
+vmType: vz
+cpus: 2
+memory: 3GiB
+disk: 12GiB
+
+# Каталоги Mac внутрь не монтируем: узлам кластера они не нужны.
+mounts: []
+# containerd от lima не нужен: у k3s свой.
+containerd:
+  system: false
+  user: false
+
+# Сеть lima user-v2 (192.168.104.0/24): VM видят друг друга, у каждой свой адрес на eth0,
+# интернет через NAT. Почему не vzNAT и не штатная сеть — в README.
+networks:
+  - lima: user-v2
+
+# Хост ходит в кластер только через проброс порта API (его добавляет scripts/01-vms.sh
+# для server). Остальные порты не пробрасываем: иначе порты трёх VM (kubelet 10250 и др.)
+# конфликтовали бы на 127.0.0.1 хоста.
+portForwards:
+  - guestPortRange: [1, 65535]
+    ignore: true
+
+# Прокси хоста в VM не передаём, интернет у VM есть напрямую. Lima берёт прокси из двух мест:
+# propagateProxyEnv: false отключает окружение limactl, пустые значения в env — системные
+# настройки macOS.
+propagateProxyEnv: false
+env:
+  http_proxy: ""
+  https_proxy: ""
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""

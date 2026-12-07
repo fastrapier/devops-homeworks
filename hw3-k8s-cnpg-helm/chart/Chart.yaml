@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cats-api
+description: cats-api (CRUD котиков на Go) и его PostgreSQL на CloudNativePG с бэкапами в S3
+type: application
+version: 0.1.0
+appVersion: sha-511569e
