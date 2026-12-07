@@ -1,0 +1,26 @@
+# macOS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Go
+/app/cats-api
+*.test
+*.out
+coverage.*
+
+# Локальные секреты и отчёты сканеров
+.env
+*.env
+.cache/
+gitleaks-report.*
+trivy-report.*
+
+# Terraform / Ansible (ДЗ 5)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.retry
+/hw5-terraform-ansible/ansible/inventory.yml

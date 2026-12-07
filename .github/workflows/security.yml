@@ -1,0 +1,96 @@
+# ДЗ 4: проверки безопасности в CI.
+# Три независимых джоба: тесты приложения, поиск секретов (gitleaks),
+# уязвимости и мисконфигурации репозитория и Docker-образа (trivy).
+# Сторонние actions закреплены по SHA коммита (в комментарии — версия):
+# тег можно перевесить на другой коммит, SHA — нельзя.
+name: security
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  # sha256 архива gitleaks_8.30.1_linux_x64.tar.gz из официального релиза
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  TRIVY_VERSION: v0.76.2 # не самый свежий релиз: новым версиям даём отлежаться пару недель
+  IMAGE: cats-api:ci
+
+jobs:
+  test:
+    name: go vet + go test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  secrets:
+    name: gitleaks (вся история git)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # полная история: секрет мог быть добавлен и удалён в старом коммите
+          persist-credentials: false
+      # Ставим бинарь из релиза и сверяем контрольную сумму, а не используем
+      # gitleaks-action: тот требует лицензию для организаций и лишний токен.
+      - name: Install gitleaks
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check
+          tar -xzf "$archive" gitleaks
+          sudo install gitleaks /usr/local/bin/gitleaks
+      - name: Scan git history
+        run: gitleaks git --redact --verbose --no-banner .
+
+  trivy:
+    name: trivy (репозиторий + образ)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan repository (vuln, secret, misconfig)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Build app image
+        run: docker build -t "$IMAGE" app
+
+      - name: Scan app image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true # trivy уже установлен предыдущим шагом
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
