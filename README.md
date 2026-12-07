@@ -1,27 +1,25 @@
-# DevOps (11-311, 11-312), преподаватель: Михайлова Юлия Александровна
+# Домашние задания по DevOps (11-311, 11-312)
 
-## Правила
-- Зачёт **с оценкой**. Баллы за ДЗ переводятся в итоговые 1 к 1, при **≥ 56** ставится автомат.
-- Если баллов не хватает, можно досдать на зачёте (пара несложных вопросов), но ДЗ в приоритете.
-- **Просрочка: −1 балл за каждую неделю** (кроме уважительных причин).
-- Сдача в свободной форме: ссылка на GitHub с коммитами, запись экрана, PDF-отчёт или показ на паре.
-  Если у преподавателя не останется вопросов, на паре показывать не обязательно.
-- Пары по средам, ~14:00 (Яндекс Телемост, ссылка закреплена в чате).
+Все задания построены вокруг одного приложения — [`app/`](app/) (cats-api): Go-сервис с Postgres,
+метриками Prometheus, JSON-логами и трейсами OpenTelemetry. Образ собирается в CI и публикуется в
+`ghcr.io/fastrapier/devops-homeworks/cats-api` (amd64 + arm64).
 
-## Ссылки
-- Репозитории преподавателя:
-  - dokku-демо: https://github.com/yulyaaamih/demo-app-for-dokku
-  - k8s/cnpg-манифесты и bash-скрипты: https://github.com/yulyaaamih/cats/tree/main/manifests/demo
-  - terraform/ansible: https://github.com/yulyaaamih/aws-demo
+| ДЗ | Тема | Где | Что внутри |
+|----|------|-----|------------|
+| 2 | Observability | [`hw2-observability/`](hw2-observability/) | docker compose: Prometheus + Grafana (дашборд), Loki + Alloy (логи), Jaeger (трейсы), корреляция лог → трейс |
+| 3 | Kubernetes | [`hw3-k8s-cnpg-helm/`](hw3-k8s-cnpg-helm/) | k3s на 3 VM, CloudNativePG (1 primary + 2 реплики), бэкапы в MinIO и восстановление, helm-чарт, 3 инстанса приложения |
+| 4 | Безопасность в CI/CD | [`hw4-ci-security/`](hw4-ci-security/), [`.github/workflows/security.yml`](.github/workflows/security.yml) | gitleaks (секреты), trivy (уязвимости и мисконфигурации репозитория и образа) |
+| 5 | Terraform + Ansible | [`hw5-terraform-ansible/`](hw5-terraform-ansible/) | VM на libvirt через terraform, nginx со страницей через ansible |
 
-## Домашки
+Условия заданий — в `TASK.md` в каждой папке, инструкции запуска и демо — в `README.md` там же.
 
-| # | Тема | Баллы | Дедлайн | Если сдать к 09.12 (строго) |
-|---|------|-------|---------|-----------------------------|
-| 1 | VM + dokku + деплой через GitHub Actions | 10 | 30.09 | ~0 (10 недель просрочки) |
-| 2 | Observability: метрики, логи, трейсы | 20 | 21.10 | ~13 (7 недель) |
-| 3 | k8s: cnpg + бэкапы + helm + реплики | 20 (+10 за k3s) | 25.11 | ~18 / ~28 с k3s (2 недели) |
-| 4 | Проверка безопасности в CI/CD | 10 | нет | 10 |
-| 5 | Terraform (VM) + Ansible (nginx) | 25 | зачёт | 25 |
+## CI
 
-Столбец со штрафами посчитан грубо: я исходил из того, что каждая начатая неделя стоит −1. Как именно она считает, неизвестно.
+- [`security`](.github/workflows/security.yml) — на каждый push: `go vet` + тесты, gitleaks, trivy.
+- [`image`](.github/workflows/image.yml) — на push в `main`: сборка и публикация образа cats-api в GHCR.
+
+## Материалы преподавателя, на которые опирались
+
+- dokku-демо: https://github.com/yulyaaamih/demo-app-for-dokku
+- k8s/cnpg: https://github.com/yulyaaamih/cats
+- terraform/ansible: https://github.com/yulyaaamih/aws-demo
