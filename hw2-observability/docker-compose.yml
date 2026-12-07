@@ -1,0 +1,145 @@
+# ДЗ 2: observability-стек для cats-api.
+# Метрики: cats-api /metrics -> Prometheus -> Grafana.
+# Логи:    stdout контейнеров -> Alloy (docker.sock) -> Loki -> Grafana.
+# Трейсы:  cats-api (OTLP/HTTP) -> Jaeger -> Grafana / Jaeger UI.
+# Пароли берутся из .env (cp .env.example .env). Порты открыты только на 127.0.0.1.
+name: hw2-observability
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: cats
+      POSTGRES_DB: cats
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cats -d cats"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Собираем из ../app, чтобы стенд всегда отражал текущий код.
+  # Готовый образ из CI: ghcr.io/fastrapier/devops-homeworks/cats-api:latest.
+  # Образ distroless (без shell), поэтому healthcheck внутри контейнера не сделать;
+  # готовность проверяет loadgen по /readyz.
+  cats-api:
+    build: ../app
+    environment:
+      DATABASE_URL: postgres://cats:${POSTGRES_PASSWORD}@postgres:5432/cats?sslmode=disable
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: cats-api
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+
+  loadgen:
+    image: curlimages/curl:8.23.0
+    entrypoint: ["sh", "/loadgen.sh"]
+    volumes:
+      - ./loadgen/loadgen.sh:/loadgen.sh:ro
+    depends_on:
+      - cats-api
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Образ Loki distroless (нет shell и wget), healthcheck не задаём;
+  # Alloy и Grafana сами переподключаются, пока Loki стартует.
+  loki:
+    image: grafana/loki:3.7.10
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  # Сборщик логов (замена promtail), см. alloy/config.alloy.
+  alloy:
+    image: grafana/alloy:v1.22.0
+    environment:
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=0.0.0.0:12345
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    ports:
+      - "127.0.0.1:12345:12345"
+    depends_on:
+      - loki
+
+  # Jaeger v2 all-in-one: OTLP-приёмник (4317 gRPC, 4318 HTTP), хранение в памяти, UI на 16686.
+  # Не выше 2.20: в 2.21 убрали /api/services и поиск /api/traces, а плагин Jaeger
+  # в Grafana 13.3.1 (grafana-jaeger-datasource 13.0.8) до сих пор ходит туда:
+  # не работают health check и поиск трейсов (grafana/grafana-jaeger-datasource#87).
+  jaeger:
+    image: jaegertracing/jaeger:2.20.0
+    ports:
+      - "127.0.0.1:16686:16686"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:13133/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      # Для демо на паре: вход без логина с правами Admin (стенд слушает только localhost).
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/cats-api.json
+      # Ничего не качаем из интернета при старте.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+      loki:
+        condition: service_started
+
+volumes:
+  pg-data:
+  prometheus-data:
+  loki-data:
+  alloy-data:

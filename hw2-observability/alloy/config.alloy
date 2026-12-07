@@ -1,0 +1,80 @@
+// Grafana Alloy: собирает логи контейнеров этого compose-проекта и отправляет в Loki.
+
+// Находим контейнеры через Docker API, только из своего compose-проекта
+// (COMPOSE_PROJECT передаёт docker-compose.yml, так работает и `docker compose -p <имя>`).
+discovery.docker "compose" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s" // по умолчанию 1m: новые контейнеры появлялись бы в Loki с задержкой
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("COMPOSE_PROJECT")]
+  }
+}
+
+// Лейблы потока: service (имя сервиса в compose) и container (имя контейнера).
+discovery.relabel "compose" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "compose" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.compose.targets
+  relabel_rules = discovery.relabel.compose.rules
+  forward_to    = [loki.process.parse.receiver]
+}
+
+// cats-api пишет JSON (slog). level делаем лейблом (мало значений),
+// trace_id и span_id кладём в structured metadata: у них уникальное значение
+// на каждый запрос, и как лейблы они взорвали бы число потоков в Loki.
+// Логи остальных контейнеров проходят без изменений.
+loki.process "parse" {
+  stage.match {
+    selector = "{service=\"cats-api\"}"
+
+    stage.json {
+      expressions = {
+        level    = "",
+        route    = "",
+        trace_id = "",
+        span_id  = "",
+      }
+    }
+
+    // Лог запроса Prometheus к /metrics (раз в 5 с) — шум, в Loki его не храним.
+    stage.drop {
+      source = "route"
+      value  = "/metrics"
+    }
+
+    stage.labels {
+      values = {level = ""}
+    }
+
+    stage.structured_metadata {
+      values = {
+        trace_id = "",
+        span_id  = "",
+      }
+    }
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

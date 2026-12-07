@@ -1,0 +1,45 @@
+# Источники данных Grafana с корреляцией логов и трейсов.
+# Знак $ в значениях экранирован как $$: Grafana подставляет переменные окружения в provisioning-файлы.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 5s   # равен scrape_interval
+
+  - name: Loki
+    uid: loki
+    type: loki
+    url: http://loki:3100
+    jsonData:
+      # trace_id лежит в structured metadata (см. alloy/config.alloy).
+      # Derived field типа label превращает его в ссылку на трейс в Jaeger.
+      derivedFields:
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: jaeger
+          url: "$${__value.raw}"
+          urlDisplayLabel: Open trace in Jaeger
+
+  - name: Jaeger
+    uid: jaeger
+    type: jaeger
+    url: http://jaeger:16686
+    jsonData:
+      # Из спана в Jaeger — к логам этого запроса в Loki:
+      # {service="cats-api"} |= "<trace_id>" (service.name спана -> лейбл service).
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        tags:
+          - key: service.name
+            value: service
+        filterByTraceID: true
+      nodeGraph:
+        enabled: true

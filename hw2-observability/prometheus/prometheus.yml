@@ -1,0 +1,12 @@
+# Prometheus: собираем метрики cats-api и самого Prometheus.
+global:
+  scrape_interval: 5s     # чаще дефолтных 15s, чтобы графики на демо были живее
+
+scrape_configs:
+  - job_name: cats-api
+    static_configs:
+      - targets: ["cats-api:8080"]   # путь по умолчанию /metrics
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

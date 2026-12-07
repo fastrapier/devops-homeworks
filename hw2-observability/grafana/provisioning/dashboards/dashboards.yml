@@ -1,0 +1,7 @@
+apiVersion: 1
+
+providers:
+  - name: cats-api
+    type: file
+    options:
+      path: /etc/grafana/dashboards
