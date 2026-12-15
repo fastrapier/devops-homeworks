@@ -7,8 +7,8 @@
 Что уже есть для observability:
 - **метрики** Prometheus на `/metrics`;
 - **логи** в stdout, одна JSON-строка на событие (`log/slog`), в логе запроса есть `trace_id`;
-- **трейсы** OpenTelemetry: спан на каждый HTTP-запрос (`otelhttp`) и дочерние спаны на
-  SQL-запросы. Экспорт идёт по OTLP/HTTP, только если задан `OTEL_EXPORTER_OTLP_ENDPOINT`.
+- **трейсы** OpenTelemetry: спан на каждый HTTP-запрос (`otelhttp`), дочерние спаны на
+  SQL-запросы и на вызовы соседних сервисов (с передачей `traceparent`). Экспорт идёт по OTLP/HTTP, только если задан `OTEL_EXPORTER_OTLP_ENDPOINT`.
   Если он не задан, трейсинг ничего не делает, и внешние сервисы для запуска не нужны.
 
 ## Запуск локально
@@ -54,6 +54,7 @@ docker rm -f cats-api cats-db && docker network rm cats-net
 | `POST /cats` | создать котика, тело `{"name":"Murzik","age":3}`, ответ `201` |
 | `GET /cats/{id}` | один котик или `404` |
 | `DELETE /cats/{id}` | удалить котика: `204`, или `404`, если такого нет |
+| `GET /cats/{id}/profile` | котик + факт из cat-facts + осмотр из vet-clinic (ДЗ 2). Соседние сервисы опрашиваются параллельно; если какой-то не ответил или не задан его адрес, ответ всё равно `200`, но без его данных и с `"degraded":["vet-clinic"]` |
 | `GET /metrics` | метрики Prometheus |
 
 ## Метрики
@@ -71,6 +72,8 @@ docker rm -f cats-api cats-db && docker network rm cats-net
 |---|---|---|
 | `DATABASE_URL` | обязательна | строка подключения pgx, например `postgres://user:pass@host:5432/db?sslmode=disable` |
 | `PORT` | `8080` | порт HTTP-сервера |
+| `FACTS_URL` | не задан | адрес cat-facts для `/profile`, например `http://cat-facts:8080` |
+| `VET_URL` | не задан | адрес vet-clinic для `/profile`, например `http://vet-clinic:8080` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | не задан, трейсинг выключен | OTLP/HTTP-коллектор, например `http://jaeger:4318` |
 | `OTEL_SERVICE_NAME` | `cats-api` | имя сервиса в трейсах |
 | остальные `OTEL_*` | | стандартные переменные OpenTelemetry SDK (sampler, headers, timeout…) |

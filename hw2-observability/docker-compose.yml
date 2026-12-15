@@ -1,7 +1,8 @@
 # ДЗ 2: observability-стек для cats-api.
 # Метрики: cats-api /metrics -> Prometheus -> Grafana.
 # Логи:    stdout контейнеров -> Alloy (docker.sock) -> Loki -> Grafana.
-# Трейсы:  cats-api (OTLP/HTTP) -> Jaeger -> Grafana / Jaeger UI.
+# Трейсы:  cats-api, cat-facts, vet-clinic (OTLP/HTTP) -> Jaeger -> Grafana / Jaeger UI.
+#          GET /cats/{id}/profile проходит через все три сервиса: один трейс на три сервиса.
 # Пароли берутся из .env (cp .env.example .env). Порты открыты только на 127.0.0.1.
 name: hw2-observability
 
@@ -30,11 +31,42 @@ services:
       DATABASE_URL: postgres://cats:${POSTGRES_PASSWORD}@postgres:5432/cats?sslmode=disable
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       OTEL_SERVICE_NAME: cats-api
+      FACTS_URL: http://cat-facts:8080
+      VET_URL: http://vet-clinic:8080
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
+      jaeger:
+        condition: service_healthy
+      cat-facts:
+        condition: service_started
+      vet-clinic:
+        condition: service_started
+
+  # Два маленьких сервиса для наглядных распределённых трейсов (код в services/).
+  # Имя сервиса в compose совпадает с service.name в трейсах: по нему Grafana
+  # переходит из спана к логам этого сервиса в Loki. Порты наружу не открыты.
+  cat-facts:
+    build: ./services
+    image: hw2-observability-services   # один образ на оба сервиса, отличается entrypoint
+    entrypoint: ["/cat-facts"]
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    depends_on:
+      jaeger:
+        condition: service_healthy
+
+  vet-clinic:
+    build: ./services
+    image: hw2-observability-services
+    entrypoint: ["/vet-clinic"]
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      FACTS_URL: http://cat-facts:8080
+      FAIL_RATE: "0.1"   # доля ответов 503, чтобы в трейсах были ошибки
+    depends_on:
       jaeger:
         condition: service_healthy
 

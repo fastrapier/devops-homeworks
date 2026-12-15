@@ -70,7 +70,7 @@ func do(t *testing.T, h http.Handler, method, path, body string) (int, string) {
 }
 
 func TestCatsCRUD(t *testing.T) {
-	h := newHandler(&memStore{})
+	h := newHandler(&memStore{}, Upstreams{})
 
 	if code, body := do(t, h, "GET", "/cats", ""); code != 200 || strings.TrimSpace(body) != "[]" {
 		t.Fatalf("empty list: got %d %q", code, body)
@@ -103,7 +103,7 @@ func TestCatsCRUD(t *testing.T) {
 }
 
 func TestBadRequests(t *testing.T) {
-	h := newHandler(&memStore{})
+	h := newHandler(&memStore{}, Upstreams{})
 	tests := []struct {
 		name, method, path, body string
 	}{
@@ -124,7 +124,7 @@ func TestBadRequests(t *testing.T) {
 
 func TestProbes(t *testing.T) {
 	store := &memStore{}
-	h := newHandler(store)
+	h := newHandler(store, Upstreams{})
 
 	if code, _ := do(t, h, "GET", "/healthz", ""); code != 200 {
 		t.Fatalf("healthz: got %d", code)
@@ -143,7 +143,7 @@ func TestProbes(t *testing.T) {
 }
 
 func TestMetrics(t *testing.T) {
-	h := newHandler(&memStore{})
+	h := newHandler(&memStore{}, Upstreams{})
 	do(t, h, "POST", "/cats", `{"name":"Murzik","age":3}`)
 	do(t, h, "GET", "/cats/1", "")
 	do(t, h, "GET", "/nope", "")
@@ -162,5 +162,59 @@ func TestMetrics(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics output does not contain %q", want)
 		}
+	}
+}
+
+// upstream — фейковый соседний сервис, всегда отвечает status и body.
+func upstream(t *testing.T, status int, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestProfile(t *testing.T) {
+	facts := upstream(t, 200, `{"fact":"cats sleep a lot"}`)
+	vet := upstream(t, 200, `{"status":"healthy"}`)
+	busyVet := upstream(t, 503, `{"error":"busy"}`)
+
+	tests := []struct {
+		name      string
+		upstreams Upstreams
+		want      catProfile
+	}{
+		{"all upstreams ok", Upstreams{FactsURL: facts, VetURL: vet},
+			catProfile{Fact: "cats sleep a lot", Checkup: json.RawMessage(`{"status":"healthy"}`)}},
+		{"vet fails", Upstreams{FactsURL: facts, VetURL: busyVet},
+			catProfile{Fact: "cats sleep a lot", Degraded: []string{"vet-clinic"}}},
+		{"not configured", Upstreams{},
+			catProfile{Degraded: []string{"cat-facts", "vet-clinic"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHandler(&memStore{}, tt.upstreams)
+			do(t, h, "POST", "/cats", `{"name":"Murzik","age":3}`)
+
+			code, body := do(t, h, "GET", "/cats/1/profile", "")
+			if code != 200 {
+				t.Fatalf("got %d %q", code, body)
+			}
+			var got catProfile
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Name != "Murzik" || got.Fact != tt.want.Fact ||
+				string(got.Checkup) != string(tt.want.Checkup) || !slices.Equal(got.Degraded, tt.want.Degraded) {
+				t.Fatalf("got %s", body)
+			}
+		})
+	}
+
+	h := newHandler(&memStore{}, Upstreams{FactsURL: facts, VetURL: vet})
+	if code, _ := do(t, h, "GET", "/cats/42/profile", ""); code != http.StatusNotFound {
+		t.Fatalf("missing cat: got %d", code)
 	}
 }

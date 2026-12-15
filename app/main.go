@@ -55,8 +55,11 @@ func run() error {
 	defer store.Close()
 
 	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           newHandler(store),
+		Addr: ":" + port,
+		Handler: newHandler(store, Upstreams{
+			FactsURL: os.Getenv("FACTS_URL"),
+			VetURL:   os.Getenv("VET_URL"),
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

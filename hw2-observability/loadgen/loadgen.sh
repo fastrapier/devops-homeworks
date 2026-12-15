@@ -23,6 +23,7 @@ while true; do
   req "$TARGET/cats"
   if [ -n "$id" ]; then
     req "$TARGET/cats/$id"
+    req "$TARGET/cats/$id/profile" # трейс через cats-api, cat-facts и vet-clinic
     req -X DELETE "$TARGET/cats/$id" # удаляем, чтобы таблица (и ответ GET /cats) не росла
   fi
 

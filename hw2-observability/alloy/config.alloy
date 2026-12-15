@@ -35,13 +35,14 @@ loki.source.docker "compose" {
   forward_to    = [loki.process.parse.receiver]
 }
 
-// cats-api пишет JSON (slog). level делаем лейблом (мало значений),
+// Наши Go-сервисы (cats-api, cat-facts, vet-clinic) пишут JSON (slog).
+// level делаем лейблом (мало значений),
 // trace_id и span_id кладём в structured metadata: у них уникальное значение
 // на каждый запрос, и как лейблы они взорвали бы число потоков в Loki.
 // Логи остальных контейнеров проходят без изменений.
 loki.process "parse" {
   stage.match {
-    selector = "{service=\"cats-api\"}"
+    selector = "{service=~\"cats-api|cat-facts|vet-clinic\"}"
 
     stage.json {
       expressions = {

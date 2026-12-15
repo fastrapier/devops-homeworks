@@ -16,15 +16,17 @@ import (
 )
 
 type server struct {
-	store   Store
-	metrics *metrics
+	store     Store
+	metrics   *metrics
+	upstreams Upstreams
+	client    *http.Client
 }
 
 // newHandler собирает роутер и оборачивает его в middleware.
 // Порядок: otelhttp (спан) → instrument (метрики, лог с trace_id) → ServeMux.
-func newHandler(store Store) http.Handler {
+func newHandler(store Store, upstreams Upstreams) http.Handler {
 	reg := prometheus.NewRegistry() // свой реестр у каждого хендлера: в тестах метрики не пересекаются
-	s := &server{store: store, metrics: newMetrics(reg)}
+	s := &server{store: store, metrics: newMetrics(reg), upstreams: upstreams, client: newUpstreamClient()}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
@@ -33,6 +35,7 @@ func newHandler(store Store) http.Handler {
 	mux.HandleFunc("POST /cats", s.createCat)
 	mux.HandleFunc("GET /cats/{id}", s.getCat)
 	mux.HandleFunc("DELETE /cats/{id}", s.deleteCat)
+	mux.HandleFunc("GET /cats/{id}/profile", s.profile)
 	mux.Handle("GET /metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{Registry: reg}))
 
 	return otelhttp.NewHandler(s.metrics.instrument(mux), "http.server")
@@ -69,9 +72,17 @@ func (s *server) listCats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) getCat(w http.ResponseWriter, r *http.Request) {
+	if cat, ok := s.loadCat(w, r); ok {
+		writeJSON(w, http.StatusOK, cat)
+	}
+}
+
+// loadCat достаёт котика по {id} из пути. Если не вышло, сам отвечает
+// клиенту (400, 404 или 500) и возвращает false.
+func (s *server) loadCat(w http.ResponseWriter, r *http.Request) (Cat, bool) {
 	id, ok := parseID(w, r)
 	if !ok {
-		return
+		return Cat{}, false
 	}
 	cat, err := s.store.Get(r.Context(), id)
 	switch {
@@ -80,8 +91,9 @@ func (s *server) getCat(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		writeJSON(w, http.StatusOK, cat)
+		return cat, true
 	}
+	return Cat{}, false
 }
 
 func (s *server) createCat(w http.ResponseWriter, r *http.Request) {
